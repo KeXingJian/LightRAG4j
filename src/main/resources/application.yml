@@ -1,0 +1,42 @@
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 200
+
+spring:
+  threads:
+    virtual:
+      enabled: true
+
+lightrag:
+  neo4j:
+    uri: bolt://localhost:7687
+    username: neo4j
+    password: lightrag
+  qdrant:
+    host: localhost
+    port: 6333
+    dimension: 1024
+  llm:
+    base-url: https://api.siliconflow.cn/v1
+    api-key: ${OPENAI_API_KEY:sk-cyqugqukxovbhdefsayegwjzohbtshcclshrodqcnkjfliux}
+    model: Qwen/Qwen2.5-14B-Instruct
+    embedding-model: BAAI/bge-large-zh-v1.5
+    max-context-tokens: 28000
+    overlap-ratio: 0.2
+    chunk-size: 1200
+    extract:
+      max-gleaning: 1
+      max-input-tokens: 24000
+  concurrency:
+    doc-parallelism: 8
+  cache:
+    enabled: true
+    enable-for-extract: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+  level:
+    com.github.lightrag: info
