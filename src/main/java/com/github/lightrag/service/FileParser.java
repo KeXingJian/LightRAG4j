@@ -15,47 +15,20 @@ import java.nio.file.Path;
 @Component
 public class FileParser {
 
-    public String parse(Path file) throws IOException {
-        String fileName = file.getFileName().toString();
-        String ext = getExtension(fileName);
-        log.info("[kxj: 解析本地文件 - name={}, type={}]", fileName, ext);
-        return switch (ext) {
-            case "txt", "md" -> Files.readString(file, StandardCharsets.UTF_8);
-            case "doc" -> parseDocFile(file);
-            default -> throw new IllegalArgumentException("[kxj: 不支持的文件类型: " + ext + ", 仅支持 .txt .doc .md]");
-        };
-    }
-
-    public String parse(MultipartFile file) throws IOException {
-        String originalFilename = file.getOriginalFilename();
-        if (originalFilename == null) {
-            throw new IllegalArgumentException("[kxj: 文件名不能为空]");
-        }
-
+    public String parse(byte[] bytes, String originalFilename) throws IOException {
         String ext = getExtension(originalFilename);
-        log.info("[kxj: 解析文件 - name={}, size={}, type={}]", originalFilename, file.getSize(), ext);
+        log.info("[kxj: 解析字节数组 - name={}, size={}, type={}]", originalFilename, bytes.length, ext);
 
         return switch (ext) {
-            case "txt", "md" -> parseText(file);
-            case "doc" -> parseDoc(file);
+            case "txt" -> new String(bytes, StandardCharsets.UTF_8);
+            case "md" -> cleanMarkdown(new String(bytes, StandardCharsets.UTF_8));
+            case "doc" -> parseDoc(bytes);
             default -> throw new IllegalArgumentException("[kxj: 不支持的文件类型: " + ext + ", 仅支持 .txt .doc .md]");
         };
     }
 
-    private String parseDocFile(Path file) throws IOException {
-        try (var input = Files.newInputStream(file);
-             var doc = new HWPFDocument(input);
-             var extractor = new WordExtractor(doc)) {
-            return extractor.getText();
-        }
-    }
-
-    private String parseText(MultipartFile file) throws IOException {
-        return new String(file.getBytes(), StandardCharsets.UTF_8);
-    }
-
-    private String parseDoc(MultipartFile file) throws IOException {
-        try (var input = file.getInputStream();
+    private String parseDoc(byte[] bytes) throws IOException {
+        try (var input = new java.io.ByteArrayInputStream(bytes);
              var doc = new HWPFDocument(input);
              var extractor = new WordExtractor(doc)) {
             return extractor.getText();
@@ -66,5 +39,43 @@ public class FileParser {
         int dot = filename.lastIndexOf('.');
         if (dot < 0) throw new IllegalArgumentException("[kxj: 文件无扩展名: " + filename + "]");
         return filename.substring(dot + 1).toLowerCase();
+    }
+
+    private String cleanMarkdown(String text) {
+        log.info("[kxj: Markdown文本清洗]");
+        String cleaned = text;
+        // 代码块
+        cleaned = cleaned.replaceAll("```[\\s\\S]*?```", "");
+        // 行内代码
+        cleaned = cleaned.replaceAll("`[^`]*`", "");
+        // 图片
+        cleaned = cleaned.replaceAll("!\\[[^\\]]*\\]\\([^)]*\\)", "");
+        // 链接: 只保留文本
+        cleaned = java.util.regex.Pattern.compile("\\[([^\\]]*)\\]\\([^)]*\\)")
+                .matcher(cleaned).replaceAll("$1");
+        // 粗体
+        cleaned = java.util.regex.Pattern.compile("\\*\\*(.*?)\\*\\*|__(.*?)__")
+                .matcher(cleaned).replaceAll("$1$2");
+        // 斜体
+        cleaned = java.util.regex.Pattern.compile("\\*(.*?)\\*|_(.*?)_")
+                .matcher(cleaned).replaceAll("$1$2");
+        // 标题标记
+        cleaned = java.util.regex.Pattern.compile("^#{1,6}\\s+", java.util.regex.Pattern.MULTILINE)
+                .matcher(cleaned).replaceAll("");
+        // 无序列表
+        cleaned = java.util.regex.Pattern.compile("^[\\s]*[-*+]\\s+", java.util.regex.Pattern.MULTILINE)
+                .matcher(cleaned).replaceAll("");
+        // 有序列表
+        cleaned = java.util.regex.Pattern.compile("^[\\s]*\\d+\\.\\s+", java.util.regex.Pattern.MULTILINE)
+                .matcher(cleaned).replaceAll("");
+        // 引用
+        cleaned = java.util.regex.Pattern.compile("^>\\s*", java.util.regex.Pattern.MULTILINE)
+                .matcher(cleaned).replaceAll("");
+        // 水平线
+        cleaned = java.util.regex.Pattern.compile("^[-*=_]{3,}\\s*$", java.util.regex.Pattern.MULTILINE)
+                .matcher(cleaned).replaceAll("");
+        // 多余空行
+        cleaned = cleaned.replaceAll("\\n\\s*\\n", "\\n\\n");
+        return cleaned.trim();
     }
 }

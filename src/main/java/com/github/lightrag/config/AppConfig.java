@@ -4,6 +4,7 @@ import com.github.lightrag.llm.LlmClient;
 import com.github.lightrag.storage.Neo4jGraphStorage;
 import com.github.lightrag.storage.QdrantVectorStorage;
 import com.github.lightrag.storage.VectorStorage;
+import io.minio.MinioClient;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +61,27 @@ public class AppConfig {
         int permits = props.getConcurrency().getDocParallelism();
         log.info("[kxj: 文档并发信号量 - permits={}]", permits);
         return new Semaphore(permits);
+    }
+
+    @Bean
+    public MinioClient minioClient() {
+        log.info("[kxj: MinIO连接 - endpoint={}, bucket={}]", minioProps.getEndpoint(), minioProps.getBucket());
+        return MinioClient.builder()
+                .endpoint(minioProps.getEndpoint())
+                .credentials(minioProps.getAccessKey(), minioProps.getSecretKey())
+                .build();
+    }
+
+    private final MinioProperties minioProps;
+
+    @Component
+    @ConfigurationProperties(prefix = "minio")
+    @Data
+    public static class MinioProperties {
+        private String endpoint;
+        private String accessKey;
+        private String secretKey;
+        private String bucket = "lightrag-docs";
     }
 
     @Component

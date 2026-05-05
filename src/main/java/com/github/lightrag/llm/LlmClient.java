@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+
 
 // TODO: LLM输出完全黑盒。complete()返回的文本格式、内容、长度均不可控，不同模型差异极大。
 // TODO: embed()返回的向量维度/数值取决于embedding模型，更换模型后向量空间不兼容。
