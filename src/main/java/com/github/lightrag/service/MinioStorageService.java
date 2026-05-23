@@ -25,6 +25,14 @@ public class MinioStorageService {
                 minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
                 log.info("[kxj: MinIO Bucket创建成功 - {}]", bucket);
             }
+        } catch (ErrorResponseException e) {
+            String code = e.errorResponse().code();
+            if ("BucketAlreadyOwnedByYou".equals(code) || "BucketAlreadyExists".equals(code)) {
+                log.info("[kxj: MinIO Bucket已存在 - {}]", minioProps.getBucket());
+            } else {
+                log.error("[kxj: MinIO Bucket初始化失败]", e);
+                throw new RuntimeException("MinIO Bucket初始化失败", e);
+            }
         } catch (Exception e) {
             log.error("[kxj: MinIO Bucket初始化失败]", e);
             throw new RuntimeException("MinIO Bucket初始化失败", e);

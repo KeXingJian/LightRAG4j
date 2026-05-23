@@ -8,6 +8,7 @@ import com.github.lightrag.model.Entity;
 import com.github.lightrag.model.Relation;
 import com.github.lightrag.prompt.Prompts;
 import com.github.lightrag.storage.Neo4jGraphStorage;
+import com.github.lightrag.storage.QdrantVectorStorage;
 import com.github.lightrag.storage.VectorStorage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +29,7 @@ import java.util.stream.Collectors;
 public class GraphIndexer {
 
     private final LlmClient llm;
-    private final LlmCacheService llmCacheService;
+    private final SemanticChunker semanticChunker;
     private final Neo4jGraphStorage storage;
     private final VectorStorage vectorStorage;
     private final AppConfig.LightRagProperties props;
@@ -45,8 +46,8 @@ public class GraphIndexer {
             //存储文本
             storage.upsertChunk(chunk);
             ExtractResult result = extractFromChunk(chunk);
-            //将实体和概述写到neo4j
-            storeExtractResult(chunk.getId(), result);
+            //将实体和概述写到neo4j + 段落向量索引
+            storeExtractResult(chunk.getId(), result, chunk.getContent());
         }
 
         log.info("[kxj: 批量索引完成 - 共{}块]", chunks.size());
@@ -59,18 +60,13 @@ public class GraphIndexer {
     private ExtractResult extractFromChunk(Chunk chunk) {
         String language = containsChinese(chunk.getContent()) ? "Chinese" : "English";
         String prompt = Prompts.graphConstruct(chunk.getContent(), DEFAULT_ENTITY_TYPES, language);
-        String llmOutput = llmCacheService.completeWithCache(prompt, "default", "extract", chunk.getId());
+        String llmOutput = llm.complete(prompt);
 
         ExtractResult firstResult = parseTupleOutput(llmOutput, chunk.getId());
         log.info("[kxj: chunk {} 首次提取 - 实体{}个 关系{}个]", chunk.getId(),
                 firstResult.entities().size(), firstResult.relations().size());
 
         // ---- Gleaning 增量提取: 查漏补缺 ----
-        int maxGleaning = props.getLlm().getExtract().getMaxGleaning();
-        if (maxGleaning <= 0) {
-            return firstResult;
-        }
-
         int maxInputTokens = props.getLlm().getExtract().getMaxInputTokens();
         String gleaningPrompt = Prompts.entityContinueExtraction(
                 llmOutput, chunk.getContent(), DEFAULT_ENTITY_TYPES, language);
@@ -369,19 +365,44 @@ public class GraphIndexer {
                 .collect(Collectors.toList());
     }
 
-    private void storeExtractResult(String chunkId, ExtractResult result) {
+    private void storeExtractResult(String chunkId, ExtractResult result, String chunkContent) {
+
         for (Entity e : result.entities) {
             storage.upsertEntity(e);
             storage.linkChunkToEntity(chunkId, e.getName());
-            List<Float> vec = llm.embed(e.getName(), props.getLlm().getEmbeddingModel());
-            vectorStorage.upsertEntity(e.getName(), vec);
+            // 多向量: name + description
+            List<Float> nameVec = llm.embed(e.getName());
+            List<Float> descVec = llm.embed(e.getDescription());
+            vectorStorage.upsertEntityVectors(e.getName(),
+                    java.util.Map.of(
+                            QdrantVectorStorage.VECTOR_NAME, nameVec,
+                            QdrantVectorStorage.VECTOR_DESCRIPTION, descVec
+                    ));
         }
         for (Relation r : result.relations) {
             storage.upsertRelation(r);
+            // 多向量: keywords + description
             String kwText = String.join(" ", r.getKeywords());
-            List<Float> vec = llm.embed(kwText, props.getLlm().getEmbeddingModel());
-            vectorStorage.upsertRelation(r.getSource(), r.getTarget(), vec);
+            List<Float> kwVec = llm.embed(kwText);
+            List<Float> descVec = llm.embed(r.getDescription());
+            vectorStorage.upsertRelationVectors(r.getSource(), r.getTarget(),
+                    java.util.Map.of(
+                            QdrantVectorStorage.VECTOR_KEYWORDS, kwVec,
+                            QdrantVectorStorage.VECTOR_DESCRIPTION, descVec
+                    ));
+
         }
+
+        // ---- 段落级向量索引 ----
+        int maxPassages = props.getSemantic().getPassageLevel().getMaxPassagesPerChunk();
+        List<String> passages = semanticChunker.splitIntoPassages(chunkContent, maxPassages);
+        for (int i = 0; i < passages.size(); i++) {
+            String text = passages.get(i);
+            List<Float> vec = llm.embed(text);
+            vectorStorage.upsertPassage(chunkId, i, text, vec);
+        }
+        log.info("[kxj: chunk {} 段落索引完成 - {}个段落]", chunkId, passages.size());
+
     }
 
     private String sanitizeText(String text) {

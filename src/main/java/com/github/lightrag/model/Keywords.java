@@ -13,4 +13,5 @@ import java.util.List;
 public class Keywords {
     private List<String> highLevel;
     private List<String> lowLevel;
+    private String rawQuery;
 }

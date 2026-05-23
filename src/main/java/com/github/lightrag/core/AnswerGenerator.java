@@ -11,6 +11,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 
 @Slf4j
 @Component
@@ -30,6 +34,7 @@ public class AnswerGenerator {
         log.info("[kxj: 答案生成 - 上下文token预算={}, 字符预算={}]", contextTokenBudget, contextCharBudget);
 
         String context = buildContext(result, contextCharBudget);
+        log.info("[kxj: 构建上下文 {} ]", context);
         log.info("[kxj: 构建上下文长度 {} 字符]", context.length());
 
         String prompt = Prompts.answerGenerate(query, context);
@@ -69,19 +74,50 @@ public class AnswerGenerator {
             remaining -= line.length();
         }
 
-        // Sources (原始文本, 截断优先级最低)
+        // Sources (段落级原文优先，信息密度更高)
         sb.append("\n-----Sources-----\n");
-        for (Chunk c : result.getChunks()) {
-            String content = c.getContent();
-            if (remaining - content.length() - 1 < 0) {
-                // 截取剩余空间能容纳的部分
-                if (remaining > 100) {
-                    sb.append(content, 0, remaining).append("...\n");
+        List<com.github.lightrag.model.PassageResult> passages = result.getPassages();
+        if (passages != null && !passages.isEmpty()) {
+            // 段落级上下文: 只返回最相关的子段落
+            Set<String> seenChunkIds = new HashSet<>();
+            for (com.github.lightrag.model.PassageResult pr : passages) {
+                String line = "[" + pr.getChunkId() + "] " + pr.getText() + "\n";
+                if (remaining - line.length() < 0) {
+                    if (remaining > 100) {
+                        sb.append(line, 0, remaining).append("...\n");
+                    }
+                    break;
                 }
-                break;
+                sb.append(line);
+                remaining -= line.length();
+                seenChunkIds.add(pr.getChunkId());
             }
-            sb.append(content).append("\n");
-            remaining -= content.length() + 1;
+            // 段落不够的，用整 Chunk 补充
+            for (Chunk c : result.getChunks()) {
+                if (seenChunkIds.contains(c.getId())) continue;
+                String content = c.getContent();
+                if (remaining - content.length() - 1 < 0) {
+                    if (remaining > 100) {
+                        sb.append(content, 0, remaining).append("...\n");
+                    }
+                    break;
+                }
+                sb.append(content).append("\n");
+                remaining -= content.length() + 1;
+            }
+        } else {
+            // 回退到整 Chunk 上下文
+            for (Chunk c : result.getChunks()) {
+                String content = c.getContent();
+                if (remaining - content.length() - 1 < 0) {
+                    if (remaining > 100) {
+                        sb.append(content, 0, remaining).append("...\n");
+                    }
+                    break;
+                }
+                sb.append(content).append("\n");
+                remaining -= content.length() + 1;
+            }
         }
 
         log.info("[kxj: 上下文截断 - 实体/关系/原文已按优先级截断至约{}字符]", charBudget);

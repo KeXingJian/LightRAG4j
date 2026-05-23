@@ -14,4 +14,5 @@ public class RetrieveResult {
     private List<Entity> entities;
     private List<Relation> relations;
     private List<Chunk> chunks;
+    private List<PassageResult> passages;
 }

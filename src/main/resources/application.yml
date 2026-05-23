@@ -46,20 +46,29 @@ lightrag:
     dimension: 1024
   llm:
     base-url: https://api.siliconflow.cn/v1
-    api-key: ${OPENAI_API_KEY:sk-cyqugqukxovbhdefsayegwjzohbtshcclshrodqcnkjfliux}
-    model: Qwen/Qwen2.5-14B-Instruct
-    embedding-model: BAAI/bge-large-zh-v1.5
+    api-key: ${OPENAI_API_KEY:sk-sdkllexpwphqwqzujbancufugwkynbfartukyeconjcdkvvx}
+    model: deepseek-ai/DeepSeek-V4-Flash
+    embedding-model: Qwen/Qwen3-Embedding-8B
     max-context-tokens: 28000
     overlap-ratio: 0.2
     chunk-size: 1200
     extract:
-      max-gleaning: 1
       max-input-tokens: 24000
   concurrency:
     doc-parallelism: 5
-  cache:
-    enabled: true
-    enable-for-extract: true
+  semantic:
+    hybrid-search:
+      bm25-boost: 0.3
+      vector-boost: 0.7
+    rrf-fusion:
+      k: 60
+    semantic-chunking:
+      threshold: 0.72
+    pre-filtering:
+      candidate-limit: 500
+    passage-level:
+      max-passages-per-chunk: 5
+      top-k: 10
 
 logging:
   pattern:

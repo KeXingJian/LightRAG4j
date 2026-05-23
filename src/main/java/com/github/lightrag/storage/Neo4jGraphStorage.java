@@ -26,6 +26,79 @@ public class Neo4jGraphStorage implements AutoCloseable {
             session.run("CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE");
             log.info("[kxj: Neo4j schema初始化完成]");
         }
+        initFulltextIndexes();
+    }
+
+    private void initFulltextIndexes() {
+        try (Session session = driver.session()) {
+            createFulltextIndexIfMissing(session, "entityFulltext",
+                "CREATE FULLTEXT INDEX entityFulltext IF NOT EXISTS FOR (n:Entity) ON EACH [n.name, n.description]");
+            createFulltextIndexIfMissing(session, "relationFulltext",
+                "CREATE FULLTEXT INDEX relationFulltext IF NOT EXISTS FOR ()-[r:RELATES_TO]-() ON EACH [r.description]");
+            createFulltextIndexIfMissing(session, "chunkFulltext",
+                "CREATE FULLTEXT INDEX chunkFulltext IF NOT EXISTS FOR (n:Chunk) ON EACH [n.content]");
+        }
+    }
+
+    private void createFulltextIndexIfMissing(Session session, String indexName, String createCypher) {
+        try {
+            boolean exists = session.run("SHOW FULLTEXT INDEXES WHERE name = $name",
+                Map.of("name", indexName)).hasNext();
+            if (!exists) {
+                session.run(createCypher).consume();
+                log.info("[kxj: Neo4j 全文索引 {} 创建成功]", indexName);
+            } else {
+                log.info("[kxj: Neo4j 全文索引 {} 已存在]", indexName);
+            }
+        } catch (Exception e) {
+            log.error("[kxj: Neo4j 全文索引 {} 创建失败]", indexName, e);
+            throw new RuntimeException("Neo4j 全文索引创建失败: " + indexName, e);
+        }
+    }
+
+    /**
+     * 全文检索实体 (Neo4j fulltext index)
+     */
+    public List<Entity> searchEntitiesFulltext(String queryText, int topK) {
+        if (queryText == null || queryText.isBlank()) return Collections.emptyList();
+        try (Session session = driver.session()) {
+            Result result = session.run("""
+                CALL db.index.fulltext.queryNodes('entityFulltext', $query) YIELD node, score
+                RETURN node, score LIMIT $limit
+                """, Map.of("query", queryText, "limit", topK));
+            return result.list(r -> toEntity(r.get("node").asNode()));
+        }
+    }
+
+    /**
+     * 全文检索关系 (Neo4j fulltext index)
+     */
+    public List<Relation> searchRelationsFulltext(String queryText, int topK) {
+        if (queryText == null || queryText.isBlank()) return Collections.emptyList();
+        try (Session session = driver.session()) {
+            Result result = session.run("""
+                CALL db.index.fulltext.queryRelationships('relationFulltext', $query) YIELD relationship, score
+                RETURN relationship AS r, startNode(relationship).name AS src, endNode(relationship).name AS tgt, score LIMIT $limit
+                """, Map.of("query", queryText, "limit", topK));
+            return result.list(this::toRelation);
+        }
+    }
+
+    /**
+     * 全文检索文本块 (Neo4j fulltext index)
+     */
+    public List<Chunk> searchChunksFulltext(String queryText, int topK) {
+        if (queryText == null || queryText.isBlank()) return Collections.emptyList();
+        try (Session session = driver.session()) {
+            Result result = session.run("""
+                CALL db.index.fulltext.queryNodes('chunkFulltext', $query) YIELD node, score
+                RETURN node, score LIMIT $limit
+                """, Map.of("query", queryText, "limit", topK));
+            return result.list(r -> Chunk.builder()
+                .id(r.get("node").asNode().get("id").asString())
+                .content(r.get("node").asNode().get("content").asString())
+                .build());
+        }
     }
 
     /**
@@ -204,6 +277,50 @@ public class Neo4jGraphStorage implements AutoCloseable {
                 RETURN r, startNode(r).name AS src, endNode(r).name AS tgt
                 """, Map.of("names", entityNames));
             return result.list(this::toRelation);
+        }
+    }
+
+    /**
+     * 预过滤候选实体: 按关键词匹配 name/description，返回候选实体名
+     */
+    public Set<String> filterEntityCandidates(List<String> keywords, List<String> requiredTypes, int limit) {
+        if (keywords == null || keywords.isEmpty()) return Collections.emptySet();
+        try (Session session = driver.session()) {
+            String regex = keywords.stream().map(k -> "(?i).*" + k + ".*").collect(Collectors.joining("|"));
+            String cypher = requiredTypes != null && !requiredTypes.isEmpty()
+                ? """
+                    MATCH (e:Entity)
+                    WHERE (e.name =~ $regex OR e.description =~ $regex)
+                      AND e.type IN $types
+                    RETURN e.name AS name LIMIT $limit
+                    """
+                : """
+                    MATCH (e:Entity)
+                    WHERE (e.name =~ $regex OR e.description =~ $regex)
+                    RETURN e.name AS name LIMIT $limit
+                    """;
+            Map<String, Object> params = new HashMap<>(Map.of("regex", regex, "limit", limit));
+            if (requiredTypes != null && !requiredTypes.isEmpty()) {
+                params.put("types", requiredTypes);
+            }
+            Result result = session.run(cypher, params);
+            return new HashSet<>(result.list(r -> r.get("name").asString()));
+        }
+    }
+
+    /**
+     * 预过滤候选关系: 按关键词匹配 description/keywords，返回候选 source-target 对
+     */
+    public Set<String> filterRelationCandidates(List<String> keywords, int limit) {
+        if (keywords == null || keywords.isEmpty()) return Collections.emptySet();
+        try (Session session = driver.session()) {
+            String regex = keywords.stream().map(k -> "(?i).*" + k + ".*").collect(Collectors.joining("|"));
+            Result result = session.run("""
+                MATCH (s:Entity)-[r:RELATES_TO]->(t:Entity)
+                WHERE (r.description =~ $regex OR ANY(k IN r.keywords WHERE k =~ $regex))
+                RETURN s.name + '|<>|' + t.name AS pair LIMIT $limit
+                """, Map.of("regex", regex, "limit", limit));
+            return new HashSet<>(result.list(r -> r.get("pair").asString()));
         }
     }
 

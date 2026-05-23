@@ -1,5 +1,6 @@
 package com.github.lightrag.llm;
 
+import com.github.lightrag.config.AppConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
@@ -30,13 +31,16 @@ public class LlmClient {
     private final String baseUrl;
     private final String apiKey;
     private final String model;
+    private final String embeddingModel;
     private final HttpClient httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(30))
         .build();
     private final ObjectMapper mapper = new ObjectMapper();
 
+
     private static final int MAX_RETRIES = 3;
     private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(5);
+
 
     public String complete(String prompt) {
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -101,7 +105,7 @@ public class LlmClient {
 
     // TODO: 向量值完全黑盒，取决于embedding模型。更换模型后维度可能不同，已有向量失效。
     // TODO: 同一文本在不同时间/不同模型下向量值不同，导致检索结果不一致。
-    public List<Float> embed(String text, String embeddingModel) {
+    public List<Float> embed(String text) {
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             try {
                 String body = mapper.writeValueAsString(Map.of(

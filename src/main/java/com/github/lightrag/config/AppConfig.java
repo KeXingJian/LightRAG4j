@@ -31,8 +31,8 @@ public class AppConfig {
     public Neo4jGraphStorage neo4jGraphStorage() {
         log.info("[kxj: Neo4j连接 - uri={}]", props.getNeo4j().getUri());
         var driver = GraphDatabase.driver(
-            props.getNeo4j().getUri(),
-            AuthTokens.basic(props.getNeo4j().getUsername(), props.getNeo4j().getPassword())
+                props.getNeo4j().getUri(),
+                AuthTokens.basic(props.getNeo4j().getUsername(), props.getNeo4j().getPassword())
         );
         var storage = new Neo4jGraphStorage(driver);
         storage.initSchema();
@@ -50,9 +50,10 @@ public class AppConfig {
     public LlmClient llmClient() {
         log.info("[kxj: LLM客户端初始化 - model={}]", props.getLlm().getModel());
         return new LlmClient(
-            props.getLlm().getBaseUrl(),
-            props.getLlm().getApiKey(),
-            props.getLlm().getModel()
+                props.getLlm().getBaseUrl(),
+                props.getLlm().getApiKey(),
+                props.getLlm().getModel(),
+                props.getLlm().getEmbeddingModel()
         );
     }
 
@@ -92,13 +93,50 @@ public class AppConfig {
         private Qdrant qdrant = new Qdrant();
         private Llm llm = new Llm();
         private Concurrency concurrency = new Concurrency();
-        private Cache cache = new Cache();
+        private Semantic semantic = new Semantic();
 
         @Data
         public static class Neo4j {
             private String uri;
             private String username;
             private String password;
+        }
+
+        @Data
+        public static class Semantic {
+            private HybridSearch hybridSearch = new HybridSearch();
+            private RrfFusion rrfFusion = new RrfFusion();
+            private SemanticChunking semanticChunking = new SemanticChunking();
+            private PreFiltering preFiltering = new PreFiltering();
+            private PassageLevel passageLevel = new PassageLevel();
+
+            @Data
+            public static class HybridSearch {
+                private double bm25Boost = 0.3;
+                private double vectorBoost = 0.7;
+            }
+
+            @Data
+            public static class RrfFusion {
+                private int k = 60;
+            }
+
+
+            @Data
+            public static class SemanticChunking {
+                private double threshold = 0.72;
+            }
+
+            @Data
+            public static class PreFiltering {
+                private int candidateLimit = 500;
+            }
+
+            @Data
+            public static class PassageLevel {
+                private int maxPassagesPerChunk = 5;
+                private int topK = 10;
+            }
         }
 
         @Data
@@ -121,7 +159,6 @@ public class AppConfig {
 
             @Data
             public static class Extract {
-                private int maxGleaning = 1;
                 private int maxInputTokens = 24000;
             }
         }
@@ -131,10 +168,6 @@ public class AppConfig {
             private int docParallelism = 3;
         }
 
-        @Data
-        public static class Cache {
-            private boolean enabled = true;
-            private boolean enableForExtract = true;
-        }
+
     }
 }
