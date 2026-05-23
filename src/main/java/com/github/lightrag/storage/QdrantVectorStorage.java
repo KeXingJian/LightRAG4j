@@ -127,6 +127,7 @@ public class QdrantVectorStorage implements VectorStorage {
     }
 
     private void upsertPointWithNamedVectors(String collection, String id, Map<String, List<Float>> vectors, ObjectNode payload) {
+        long start = System.currentTimeMillis();
         try {
             ObjectNode point = mapper.createObjectNode();
             point.put("id", id);
@@ -152,8 +153,9 @@ public class QdrantVectorStorage implements VectorStorage {
                 .PUT(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
             httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            log.info("[kxj: Qdrant upsertPoint耗时{}ms, collection={}, id={}]", System.currentTimeMillis() - start, collection, id);
         } catch (Exception e) {
-            log.error("[kxj: Qdrant upsert失败]", e);
+            log.error("[kxj: Qdrant upsert失败, 耗时{}ms]", System.currentTimeMillis() - start, e);
         }
     }
 
@@ -222,6 +224,7 @@ public class QdrantVectorStorage implements VectorStorage {
      * @param filterValues 候选值集合 (为空时不应用 filter)
      */
     private List<String> searchWithNamedVector(String collection, String vectorName, List<Float> queryVector, int topK, String payloadKey, Set<String> filterValues) {
+        long start = System.currentTimeMillis();
         List<String> results = new ArrayList<>();
         try {
             ObjectNode body = mapper.createObjectNode();
@@ -262,8 +265,9 @@ public class QdrantVectorStorage implements VectorStorage {
             for (JsonNode result : root.path("result")) {
                 results.add(result.path("payload").path(payloadKey).asString());
             }
+            log.info("[kxj: Qdrant searchWithNamedVector耗时{}ms, collection={}, 返回{}个]", System.currentTimeMillis() - start, collection, results.size());
         } catch (Exception e) {
-            log.error("[kxj: Qdrant检索失败]", e);
+            log.error("[kxj: Qdrant检索失败, 耗时{}ms]", System.currentTimeMillis() - start, e);
         }
         return results;
     }
@@ -305,6 +309,7 @@ public class QdrantVectorStorage implements VectorStorage {
     }
 
     private List<String[]> searchRelationsWithNamedVector(String vectorName, List<Float> queryVector, int topK, Set<String> candidatePairs) {
+        long start = System.currentTimeMillis();
         List<String[]> results = new ArrayList<>();
         try {
             ObjectNode body = mapper.createObjectNode();
@@ -363,8 +368,9 @@ public class QdrantVectorStorage implements VectorStorage {
                         payload.path("target").asString()
                 });
             }
+            log.info("[kxj: Qdrant searchRelationsWithNamedVector耗时{}ms, 返回{}个]", System.currentTimeMillis() - start, results.size());
         } catch (Exception e) {
-            log.error("[kxj: Qdrant检索失败]", e);
+            log.error("[kxj: Qdrant检索失败, 耗时{}ms]", System.currentTimeMillis() - start, e);
         }
         return results;
     }
@@ -373,6 +379,7 @@ public class QdrantVectorStorage implements VectorStorage {
 
     @Override
     public void upsertPassage(String chunkId, int passageIndex, String text, List<Float> vector) {
+        long start = System.currentTimeMillis();
         try {
             String id = chunkId + "_passage_" + passageIndex;
             ObjectNode payload = mapper.createObjectNode();
@@ -402,13 +409,15 @@ public class QdrantVectorStorage implements VectorStorage {
                 .PUT(HttpRequest.BodyPublishers.ofString(body.toString()))
                 .build();
             httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            log.info("[kxj: Qdrant upsertPassage耗时{}ms, chunkId={}, passageIndex={}]", System.currentTimeMillis() - start, chunkId, passageIndex);
         } catch (Exception e) {
-            log.error("[kxj: Qdrant passage upsert失败]", e);
+            log.error("[kxj: Qdrant passage upsert失败, 耗时{}ms]", System.currentTimeMillis() - start, e);
         }
     }
 
     @Override
     public List<com.github.lightrag.model.PassageResult> searchPassages(List<Float> queryVector, int topK) {
+        long start = System.currentTimeMillis();
         List<com.github.lightrag.model.PassageResult> results = new ArrayList<>();
         try {
             ObjectNode body = mapper.createObjectNode();
@@ -438,8 +447,9 @@ public class QdrantVectorStorage implements VectorStorage {
                     .score(result.path("score").asDouble())
                     .build());
             }
+            log.info("[kxj: Qdrant searchPassages耗时{}ms, 返回{}个]", System.currentTimeMillis() - start, results.size());
         } catch (Exception e) {
-            log.error("[kxj: Qdrant passage检索失败]", e);
+            log.error("[kxj: Qdrant passage检索失败, 耗时{}ms]", System.currentTimeMillis() - start, e);
         }
         return results;
     }

@@ -24,6 +24,7 @@ public class SemanticChunker {
     private static final double SEMANTIC_THRESHOLD = 0.72;
 
     public List<Chunk> chunk(String document, int maxChunkSize, double overlapRatio) {
+        long totalStart = System.currentTimeMillis();
         if (document == null || document.isBlank()) {
             return List.of();
         }
@@ -79,13 +80,15 @@ public class SemanticChunker {
             }
         }
 
-        log.info("[kxj: SemanticChunker - 语义分块完成, 共{}块]", chunks.size());
+        log.info("[kxj: SemanticChunker - 语义分块完成, 共{}块, 总耗时{}ms]", chunks.size(), System.currentTimeMillis() - totalStart);
         return chunks;
     }
 
     private List<List<Float>> embed(List<String> texts) {
+        long start = System.currentTimeMillis();
         List<List<Float>> allEmbeddings = new ArrayList<>();
         texts.forEach(text -> allEmbeddings.add(llm.embed(text)));
+        log.info("[kxj: SemanticChunker embed - 句子数:{}, 串行耗时{}ms]", texts.size(), System.currentTimeMillis() - start);
         return allEmbeddings;
     }
 
@@ -94,6 +97,7 @@ public class SemanticChunker {
      * 将 Chunk 内容切分为语义段落 (Passage)，用于段落级向量检索
      */
     public List<String> splitIntoPassages(String content, int maxPassages) {
+        long start = System.currentTimeMillis();
         if (content == null || content.isBlank()) {
             return List.of();
         }
@@ -135,8 +139,9 @@ public class SemanticChunker {
         }
         // 限制最大段落数
         if (passages.size() > maxPassages) {
-            return passages.subList(0, maxPassages);
+            passages = passages.subList(0, maxPassages);
         }
+        log.info("[kxj: SemanticChunker splitIntoPassages - 段落数:{}, 耗时{}ms]", passages.size(), System.currentTimeMillis() - start);
         return passages;
     }
 

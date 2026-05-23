@@ -49,39 +49,6 @@ public class LightRAGService {
         double overlapRatio = props.getLlm().getOverlapRatio();
 
         return semanticChunker.chunk(document, chunkSize, overlapRatio);
-
-//        if (props.getSemantic().getSemanticChunking().isEnabled()) {
-//            log.info("[kxj: 使用语义感知分块]");
-//            return semanticChunker.chunk(document, chunkSize, overlapRatio);
-//        }
-//        //TODO 语义感知分块将为一定,下述代码将去除
-//        String[] sentences = document.split("(?<=。)|(?<=\\.\\s)|(?<=！)|(?<=？)|(?<=\\r?\\n\\r?\\n)");
-//        List<Chunk> chunks = new ArrayList<>();
-//        StringBuilder current = new StringBuilder();
-//        int overlapSize = (int) (chunkSize * overlapRatio);
-//
-//        for (String sentence : sentences) {
-//            if (current.length() + sentence.length() > chunkSize && !current.isEmpty()) {
-//                chunks.add(buildChunk(current.toString().trim()));
-//                if (overlapSize > 0 && current.length() > overlapSize) {
-//                    String overlapText = current.substring(current.length() - overlapSize);
-//                    current = new StringBuilder(overlapText);
-//                } else {
-//                    current = new StringBuilder();
-//                }
-//            }
-//            current.append(sentence);
-//        }
-//
-//        if (!current.isEmpty()) {
-//            String lastChunk = current.toString().trim();
-//            if (chunks.isEmpty() || !lastChunk.equals(chunks.getLast().getContent())) {
-//                chunks.add(buildChunk(lastChunk));
-//            }
-//        }
-//
-//        log.info("[kxj: 分块详情 - 总块数:{}, overlapSize:{}字符]", chunks.size(), overlapSize);
-//        return chunks;
     }
 
 

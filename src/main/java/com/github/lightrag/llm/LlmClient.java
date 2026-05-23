@@ -1,6 +1,5 @@
 package com.github.lightrag.llm;
 
-import com.github.lightrag.config.AppConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
@@ -43,6 +42,7 @@ public class LlmClient {
 
 
     public String complete(String prompt) {
+        long start = System.currentTimeMillis();
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             try {
                 Map<String, Object> requestBody = new java.util.HashMap<>();
@@ -82,12 +82,15 @@ public class LlmClient {
                     throw new RuntimeException("API响应格式异常，无message: " + respBody.substring(0, Math.min(500, respBody.length())));
                 }
 
-                return message.path("content").asString();
+                String result = message.path("content").asString();
+                log.info("[kxj: LLM complete耗时 - {}ms, prompt长度={}]", System.currentTimeMillis() - start, prompt.length());
+                return result;
             } catch (RuntimeException e) {
                 if (attempt < MAX_RETRIES) {
                     log.warn("[kxj: LLM调用失败 第{}次重试...] {}", attempt, e.getMessage());
                     try { Thread.sleep(3000L * attempt); } catch (InterruptedException ignored) {}
                 } else {
+                    log.error("[kxj: LLM调用失败, 总耗时{}ms]", System.currentTimeMillis() - start, e);
                     throw e;
                 }
             } catch (Exception e) {
@@ -95,17 +98,19 @@ public class LlmClient {
                     log.warn("[kxj: LLM调用异常 第{}次重试...] {}", attempt, e.getMessage());
                     try { Thread.sleep(3000L * attempt); } catch (InterruptedException ignored) {}
                 } else {
-                    log.error("[kxj: LLM调用失败]", e);
+                    log.error("[kxj: LLM调用失败, 总耗时{}ms]", System.currentTimeMillis() - start, e);
                     throw new RuntimeException("LLM调用失败", e);
                 }
             }
         }
+        log.error("[kxj: LLM调用失败: 超过最大重试次数, 总耗时{}ms]", System.currentTimeMillis() - start);
         throw new RuntimeException("LLM调用失败: 超过最大重试次数");
     }
 
     // TODO: 向量值完全黑盒，取决于embedding模型。更换模型后维度可能不同，已有向量失效。
     // TODO: 同一文本在不同时间/不同模型下向量值不同，导致检索结果不一致。
     public List<Float> embed(String text) {
+        long start = System.currentTimeMillis();
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             try {
                 String body = mapper.writeValueAsString(Map.of(
@@ -140,12 +145,14 @@ public class LlmClient {
                 for (JsonNode n : embedding) {
                     vec.add(n.floatValue());
                 }
+                log.info("[kxj: LLM embed耗时 - {}ms, text长度={}]", System.currentTimeMillis() - start, text.length());
                 return vec;
             } catch (RuntimeException e) {
                 if (attempt < MAX_RETRIES) {
                     log.warn("[kxj: Embedding调用失败 第{}次重试...] {}", attempt, e.getMessage());
                     try { Thread.sleep(2000L * attempt); } catch (InterruptedException ignored) {}
                 } else {
+                    log.error("[kxj: Embedding调用失败, 总耗时{}ms]", System.currentTimeMillis() - start, e);
                     throw e;
                 }
             } catch (Exception e) {
@@ -153,11 +160,12 @@ public class LlmClient {
                     log.warn("[kxj: Embedding调用异常 第{}次重试...] {}", attempt, e.getMessage());
                     try { Thread.sleep(2000L * attempt); } catch (InterruptedException ignored) {}
                 } else {
-                    log.error("[kxj: Embedding调用失败]", e);
+                    log.error("[kxj: Embedding调用失败, 总耗时{}ms]", System.currentTimeMillis() - start, e);
                     throw new RuntimeException("Embedding调用失败", e);
                 }
             }
         }
+        log.error("[kxj: Embedding调用失败: 超过最大重试次数, 总耗时{}ms]", System.currentTimeMillis() - start);
         throw new RuntimeException("Embedding调用失败: 超过最大重试次数");
     }
 }

@@ -153,20 +153,20 @@ public class DualLevelRetriever {
         if (localEntities.isEmpty()) {
             localEntities = storage.queryEntitiesByKeywords(keywords.getLowLevel(), TOP_K_ENTITIES);
         }
-        log.info("[kxj: Hybrid-Local - 向量匹配实体 {} ]", localEntities);
+        log.info("[kxj: Hybrid-Local - 向量匹配实体 {} ]", localEntities.size());
 
         List<String> localEntityNames = localEntities.stream().map(Entity::getName).distinct().toList();
         List<Relation> localRelations = localEntityNames.isEmpty()
                 ? Collections.emptyList()
                 : storage.getNeighborRelations(localEntityNames);
-        log.info("[kxj: Hybrid-Local - 实体扩展关系 {} ]", localRelations);
+        log.info("[kxj: Hybrid-Local - 实体扩展关系 {} ]", localRelations.size());
 
         // ---- Global 路径: 关系优先 ----
         List<Relation> globalRelations = retrieveRelationsByVector(keywords);
         if (globalRelations.isEmpty()) {
             globalRelations = storage.queryRelationsByKeywords(keywords.getHighLevel(), TOP_K_RELATIONS);
         }
-        log.info("[kxj: Hybrid-Global - 向量匹配关系 {} ]", globalRelations);
+        log.info("[kxj: Hybrid-Global - 向量匹配关系 {} ]", globalRelations.size());
 
         Set<String> globalEntityNames = new HashSet<>();
         globalRelations.forEach(r -> {
@@ -176,7 +176,7 @@ public class DualLevelRetriever {
         List<Entity> globalEntities = globalEntityNames.isEmpty()
                 ? Collections.emptyList()
                 : storage.getEntitiesByNames(new ArrayList<>(globalEntityNames));
-        log.info("[kxj: Hybrid-Global - 关系扩展实体 {} ]", globalEntities);
+        log.info("[kxj: Hybrid-Global - 关系扩展实体 {} ]", globalEntities.size());
 
         // ---- Text 路径: Neo4j 全文检索 ----
         String rawQuery = keywords.getRawQuery();
@@ -184,7 +184,7 @@ public class DualLevelRetriever {
         List<Relation> textRelations = storage.searchRelationsFulltext(rawQuery, TOP_K_RELATIONS);
         List<Chunk> textChunks = storage.searchChunksFulltext(rawQuery, TOP_K_ENTITIES);
         log.info("[kxj: Hybrid-Text - 全文检索 实体:{} 关系:{} 原文:{}]",
-                textEntities, textRelations, textChunks);
+                textEntities.size(), textRelations.size(), textChunks.size());
 
 
         // ---- Passage 路径: 段落级向量检索 ----
@@ -194,7 +194,7 @@ public class DualLevelRetriever {
             List<Float> queryVec = llm.embed(rawQuery);
             int passageTopK = props.getSemantic().getPassageLevel().getTopK();
             passageResults = vectorStorage.searchPassages(queryVec, passageTopK);
-            log.info("[kxj: Hybrid-Passage - 段落检索 {} ]", passageResults);
+            log.info("[kxj: Hybrid-Passage - 段落检索 {} ]", passageResults.size());
         } catch (Exception e) {
             log.warn("[kxj: 段落向量检索失败]", e);
         }
@@ -215,19 +215,19 @@ public class DualLevelRetriever {
         relationLists.add(globalRelations);
         if (!textRelations.isEmpty()) relationLists.add(textRelations);
         mergedRelations = rrfFusion.fuseRelations(relationLists, TOP_K_RELATIONS * 2);
-        log.info("[kxj: Hybrid合并 - RRF融合 实体:{} 关系:{}]", mergedEntities, mergedRelations);
+        log.info("[kxj: Hybrid合并 - RRF融合 实体:{} 关系:{}]", mergedEntities.size(), mergedRelations.size());
 
-        // ---- 邻居扩展: 基于合并后的实体再扩展一跳 ----
-        List<String> allEntityNames = mergedEntities.stream().map(Entity::getName).distinct().toList();
-        List<Entity> neighborEntities = storage.getNeighborEntities(allEntityNames);
-        List<Relation> neighborRelations = storage.getNeighborRelations(allEntityNames);
-        log.info("[kxj: Hybrid合并 - 邻居扩展 实体:{} 关系:{}]", neighborEntities, neighborRelations);
+//        // ---- 邻居扩展: 基于合并后的实体再扩展一跳 ----
+//        List<String> allEntityNames = mergedEntities.stream().map(Entity::getName).distinct().toList();
+//        List<Entity> neighborEntities = storage.getNeighborEntities(allEntityNames);
+//        List<Relation> neighborRelations = storage.getNeighborRelations(allEntityNames);
+//        log.info("[kxj: Hybrid合并 - 邻居扩展 实体:{} 关系:{}]", neighborEntities, neighborRelations);
 
         Set<Entity> finalEntities = new LinkedHashSet<>(mergedEntities);
-        finalEntities.addAll(neighborEntities);
+//        finalEntities.addAll(neighborEntities);
 
         Set<Relation> finalRelations = new LinkedHashSet<>(mergedRelations);
-        finalRelations.addAll(neighborRelations);
+//        finalRelations.addAll(neighborRelations);
 
         return buildResult(new ArrayList<>(finalEntities), new ArrayList<>(finalRelations), textChunks, passageResults);
     }
@@ -268,7 +268,7 @@ public class DualLevelRetriever {
         Set<String> candidates = storage.filterEntityCandidates(
                 keywords.getLowLevel(), null,
                 props.getSemantic().getPreFiltering().getCandidateLimit());
-        log.info("[kxj: 实体预过滤 - 候选{}个]", candidates);
+        log.info("[kxj: 实体预过滤 - 候选{}个]", candidates.size());
 
 
         try {
@@ -329,7 +329,7 @@ public class DualLevelRetriever {
         Set<String> candidates = storage.filterRelationCandidates(
                 keywords.getHighLevel(),
                 props.getSemantic().getPreFiltering().getCandidateLimit());
-        log.info("[kxj: 关系预过滤 - 候选{}个]", candidates);
+        log.info("[kxj: 关系预过滤 - 候选{}个]", candidates.size());
 
 
         try {

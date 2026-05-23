@@ -41,16 +41,20 @@ public class GraphIndexer {
      * 批量索引
      */
     public void index(List<Chunk> chunks) {
+        long totalStart = System.currentTimeMillis();
         log.info("[kxj: 批量索引启动 - 共{}块]", chunks.size());
+        int idx = 0;
         for (Chunk chunk : chunks) {
+            long chunkStart = System.currentTimeMillis();
             //存储文本
             storage.upsertChunk(chunk);
             ExtractResult result = extractFromChunk(chunk);
             //将实体和概述写到neo4j + 段落向量索引
             storeExtractResult(chunk.getId(), result, chunk.getContent());
+            log.info("[kxj: 单块索引完成 - chunk{}/{}, 耗时{}ms]", ++idx, chunks.size(), System.currentTimeMillis() - chunkStart);
         }
 
-        log.info("[kxj: 批量索引完成 - 共{}块]", chunks.size());
+        log.info("[kxj: 批量索引完成 - 共{}块, 总耗时{}ms]", chunks.size(), System.currentTimeMillis() - totalStart);
     }
 
     /**
@@ -58,9 +62,12 @@ public class GraphIndexer {
      * 支持增量Gleaning：首次提取后，带历史让LLM二次扫描查漏补缺
      */
     private ExtractResult extractFromChunk(Chunk chunk) {
+        long start = System.currentTimeMillis();
         String language = containsChinese(chunk.getContent()) ? "Chinese" : "English";
         String prompt = Prompts.graphConstruct(chunk.getContent(), DEFAULT_ENTITY_TYPES, language);
+        long llmStart = System.currentTimeMillis();
         String llmOutput = llm.complete(prompt);
+        log.info("[kxj: chunk {} 首次LLM提取耗时{}ms]", chunk.getId(), System.currentTimeMillis() - llmStart);
 
         ExtractResult firstResult = parseTupleOutput(llmOutput, chunk.getId());
         log.info("[kxj: chunk {} 首次提取 - 实体{}个 关系{}个]", chunk.getId(),
@@ -76,11 +83,14 @@ public class GraphIndexer {
         if (estimatedTokens > maxInputTokens) {
             log.warn("[kxj: Gleaning跳过 chunk={} - 估算token({})超限({})]",
                     chunk.getId(), estimatedTokens, maxInputTokens);
+            log.info("[kxj: chunk {} extractFromChunk总耗时{}ms(Gleaning跳过)]", chunk.getId(), System.currentTimeMillis() - start);
             return firstResult;
         }
 
         log.info("[kxj: Gleaning启动 chunk={} - 估算token={}]", chunk.getId(), estimatedTokens);
+        llmStart = System.currentTimeMillis();
         String gleanOutput = llm.complete(gleaningPrompt);
+        log.info("[kxj: chunk {} GleaningLLM耗时{}ms]", chunk.getId(), System.currentTimeMillis() - llmStart);
         ExtractResult gleanResult = parseTupleOutput(gleanOutput, chunk.getId());
         log.info("[kxj: chunk {} Gleaning提取 - 实体{}个 关系{}个]", chunk.getId(),
                 gleanResult.entities().size(), gleanResult.relations().size());
@@ -91,6 +101,7 @@ public class GraphIndexer {
                 firstResult.entities().size(), merged.entities().size(),
                 firstResult.relations().size(), merged.relations().size());
 
+        log.info("[kxj: chunk {} extractFromChunk总耗时{}ms]", chunk.getId(), System.currentTimeMillis() - start);
         return merged;
     }
 
@@ -366,7 +377,9 @@ public class GraphIndexer {
     }
 
     private void storeExtractResult(String chunkId, ExtractResult result, String chunkContent) {
+        long totalStart = System.currentTimeMillis();
 
+        long entityStart = System.currentTimeMillis();
         for (Entity e : result.entities) {
             storage.upsertEntity(e);
             storage.linkChunkToEntity(chunkId, e.getName());
@@ -379,6 +392,9 @@ public class GraphIndexer {
                             QdrantVectorStorage.VECTOR_DESCRIPTION, descVec
                     ));
         }
+        log.info("[kxj: chunk {} 实体存储耗时{}ms, 实体数={}]", chunkId, System.currentTimeMillis() - entityStart, result.entities.size());
+
+        long relationStart = System.currentTimeMillis();
         for (Relation r : result.relations) {
             storage.upsertRelation(r);
             // 多向量: keywords + description
@@ -392,8 +408,10 @@ public class GraphIndexer {
                     ));
 
         }
+        log.info("[kxj: chunk {} 关系存储耗时{}ms, 关系数={}]", chunkId, System.currentTimeMillis() - relationStart, result.relations.size());
 
         // ---- 段落级向量索引 ----
+        long passageStart = System.currentTimeMillis();
         int maxPassages = props.getSemantic().getPassageLevel().getMaxPassagesPerChunk();
         List<String> passages = semanticChunker.splitIntoPassages(chunkContent, maxPassages);
         for (int i = 0; i < passages.size(); i++) {
@@ -401,8 +419,9 @@ public class GraphIndexer {
             List<Float> vec = llm.embed(text);
             vectorStorage.upsertPassage(chunkId, i, text, vec);
         }
-        log.info("[kxj: chunk {} 段落索引完成 - {}个段落]", chunkId, passages.size());
+        log.info("[kxj: chunk {} 段落索引完成 - {}个段落, 耗时{}ms]", chunkId, passages.size(), System.currentTimeMillis() - passageStart);
 
+        log.info("[kxj: chunk {} storeExtractResult总耗时{}ms]", chunkId, System.currentTimeMillis() - totalStart);
     }
 
     private String sanitizeText(String text) {
