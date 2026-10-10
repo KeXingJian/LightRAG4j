@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: 8081
   tomcat:
     threads:
       max: 200
@@ -46,7 +46,7 @@ lightrag:
     dimension: 1024
   llm:
     base-url: https://api.siliconflow.cn/v1
-    api-key: ${OPENAI_API_KEY:sk-sdkllexpwphqwqzujbancufugwkynbfartukyeconjcdkvvx}
+    api-key: ${OPENAI_API_KEY:sk-oicsflcadqodjdfvvloweadypptymzzpdahtxxerfhhtbylg}
     model: deepseek-ai/DeepSeek-V4-Flash
     embedding-model: Qwen/Qwen3-Embedding-8B
     max-context-tokens: 28000
